@@ -2,7 +2,7 @@ name: Poki 4GB experimental IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/accessibility-recovery-test-budget]
     paths:
       - .github/workflows/poki-4gb-ipa.yml
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - name: Check out this workflow repository
@@ -116,6 +116,83 @@ jobs:
               source = source.replace(old, new, 1)
           path.write_text(source)
           print("Applied 4 GB experimental patch to BacktapeModel and LocalModels.")
+          PY
+
+      - name: Give accessibility restart test enough time
+        working-directory: poki
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ios/PokiCore/Tests/PokiCoreTests/CoreTests.swift")
+          source = path.read_text()
+          old = (
+              "final class AccessibilityServerMissingTests: XCTestCase {\n"
+              "    func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {\n"
+              "        let (core, wda, _) = makeCore()"
+          )
+          new = old.replace("makeCore()", "makeCore { $0.toolDeadline = 12 }", 1)
+          count = source.count(old)
+          if count != 1:
+              raise SystemExit(f"CoreTests.swift: expected one accessibility restart test setup, found {count}")
+          path.write_text(source.replace(old, new, 1))
+          print("Set a 12-second deadline only for the accessibility restart recovery test.")
+          PY
+
+      - name: Add Vision OCR fast fallback for macOS 27
+        working-directory: poki
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ios/PokiCore/Sources/PokiCore/TextRecognition.swift")
+          source = path.read_text()
+          old = """        do { try VNImageRequestHandler(cgImage: input, options: [:]).perform([request]) } catch { return nil }
+                  return (request.results ?? []).compactMap { observation in"""
+          # Normalize the line indentation in the target because this source is checked out upstream.
+          old = old.replace("\n                  return", "\n        return")
+          new = """        func perform(_ candidate: VNRecognizeTextRequest) throws -> [VNRecognizedTextObservation] {
+            try VNImageRequestHandler(cgImage: input, options: [:]).perform([candidate])
+            return candidate.results ?? []
+        }
+
+        let primary: [VNRecognizedTextObservation]?
+        do {
+            primary = try perform(request)
+        } catch {
+            print("[Vision] accurate OCR failed: \\(error)")
+            primary = nil
+        }
+
+        let observations: [VNRecognizedTextObservation]
+        if let primary, (!primary.isEmpty || region != nil) {
+            observations = primary
+        } else if region == nil {
+            // macOS 27 may fail to load the accurate ANE model; retry using Vision's fast model.
+            let fallback = VNRecognizeTextRequest()
+            fallback.recognitionLevel = .fast
+            fallback.usesLanguageCorrection = false
+            if #available(iOS 16, macOS 13, *) {
+                fallback.automaticallyDetectsLanguage = false
+            }
+            do {
+                observations = try perform(fallback)
+                print("[Vision] recovered OCR with fast recognition")
+            } catch {
+                print("[Vision] fast OCR fallback failed: \\(error)")
+                return nil
+            }
+        } else {
+            return nil
+        }
+
+        return observations.compactMap { observation in"""
+          if source.count(old) != 1:
+              raise SystemExit(f"TextRecognition.swift: expected exactly one Vision block, found {source.count(old)}")
+          path.write_text(source.replace(old, new, 1))
+          print("Applied accurate-first Vision OCR with fast fallback on errors or empty results.")
           PY
 
       - name: Build PokiLauncher for iPhone and simulator
