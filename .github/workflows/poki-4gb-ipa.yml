@@ -2,7 +2,7 @@ name: Poki 4GB experimental IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/accessibility-recovery-test-budget]
     paths:
       - .github/workflows/poki-4gb-ipa.yml
   workflow_dispatch:
@@ -116,6 +116,30 @@ jobs:
               source = source.replace(old, new, 1)
           path.write_text(source)
           print("Applied 4 GB experimental patch to BacktapeModel and LocalModels.")
+          PY
+
+      - name: Give accessibility restart test enough time
+        working-directory: poki
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ios/PokiCore/Tests/PokiCoreTests/CoreTests.swift")
+          source = path.read_text()
+          old = '''final class AccessibilityServerMissingTests: XCTestCase {
+              func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {
+                  let (core, wda, _) = makeCore()'''
+          new = '''final class AccessibilityServerMissingTests: XCTestCase {
+              func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {
+                  # Expect this test to exercise the restart path: Computer.swift reserves
+                  # readTimeout + 4 seconds before it attempts the terminate/launch recovery.
+                  let (core, wda, _) = makeCore { $0.toolDeadline = 12 }'''
+          count = source.count(old)
+          if count != 1:
+              raise SystemExit(f"CoreTests.swift: expected one accessibility restart test setup, found {count}")
+          path.write_text(source.replace(old, new, 1))
+          print("Set a 12-second deadline only for the accessibility restart recovery test.")
           PY
 
       - name: Build PokiLauncher for iPhone and simulator
