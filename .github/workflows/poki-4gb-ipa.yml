@@ -127,14 +127,12 @@ jobs:
 
           path = Path("native/ios/PokiCore/Tests/PokiCoreTests/CoreTests.swift")
           source = path.read_text()
-          old = '''final class AccessibilityServerMissingTests: XCTestCase {
-              func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {
-                  let (core, wda, _) = makeCore()'''
-          new = '''final class AccessibilityServerMissingTests: XCTestCase {
-              func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {
-                  # Expect this test to exercise the restart path: Computer.swift reserves
-                  # readTimeout + 4 seconds before it attempts the terminate/launch recovery.
-                  let (core, wda, _) = makeCore { $0.toolDeadline = 12 }'''
+          old = (
+              "final class AccessibilityServerMissingTests: XCTestCase {\n"
+              "    func testAnAppOpenedWithoutAnAccessibilityServerIsOpenedAgainFreshAndRead() async {\n"
+              "        let (core, wda, _) = makeCore()"
+          )
+          new = old.replace("makeCore()", "makeCore { $0.toolDeadline = 12 }", 1)
           count = source.count(old)
           if count != 1:
               raise SystemExit(f"CoreTests.swift: expected one accessibility restart test setup, found {count}")
