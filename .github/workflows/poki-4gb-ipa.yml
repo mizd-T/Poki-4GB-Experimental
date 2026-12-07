@@ -150,45 +150,49 @@ jobs:
           path = Path("native/ios/PokiCore/Sources/PokiCore/TextRecognition.swift")
           source = path.read_text()
           old = """        do { try VNImageRequestHandler(cgImage: input, options: [:]).perform([request]) } catch { return nil }
-          return (request.results ?? []).compactMap { observation in"""
+                  return (request.results ?? []).compactMap { observation in"""
+          # Normalize the line indentation in the target because this source is checked out upstream.
+          old = old.replace("\n                  return", "\n        return")
           new = """        func perform(_ candidate: VNRecognizeTextRequest) throws -> [VNRecognizedTextObservation] {
-              try VNImageRequestHandler(cgImage: input, options: [:]).perform([candidate])
-              return candidate.results ?? []
-          }
-          func fastFallback() throws -> [VNRecognizedTextObservation] {
-              let fallback = VNRecognizeTextRequest()
-              fallback.recognitionLevel = .fast
-              fallback.usesLanguageCorrection = false
-              if #available(iOS 16, macOS 13, *) {
-                  fallback.automaticallyDetectsLanguage = false
-              }
-              return try perform(fallback)
-          }
+            try VNImageRequestHandler(cgImage: input, options: [:]).perform([candidate])
+            return candidate.results ?? []
+        }
 
-          let observations: [VNRecognizedTextObservation]
-          do {
-              let primary = try perform(request)
-              if !primary.isEmpty || region != nil {
-                  observations = primary
-              } else {
-                  // macOS 27 can fail to load Vision's accurate ANE model and return no observations.
-                  observations = try fastFallback()
-              }
-          } catch let primaryError {
-              guard region == nil else { return nil }
-              do {
-                  observations = try fastFallback()
-                  print("[Vision] accurate OCR failed; recovered with fast recognition")
-              } catch let fallbackError {
-                  print("[Vision] accurate OCR failed (\\(primaryError)); fast fallback failed (\\(fallbackError))")
-                  return nil
-              }
-          }
-          return observations.compactMap { observation in"""
+        let primary: [VNRecognizedTextObservation]?
+        do {
+            primary = try perform(request)
+        } catch {
+            print("[Vision] accurate OCR failed: \\(error)")
+            primary = nil
+        }
+
+        let observations: [VNRecognizedTextObservation]
+        if let primary, (!primary.isEmpty || region != nil) {
+            observations = primary
+        } else if region == nil {
+            // macOS 27 may fail to load the accurate ANE model; retry using Vision's fast model.
+            let fallback = VNRecognizeTextRequest()
+            fallback.recognitionLevel = .fast
+            fallback.usesLanguageCorrection = false
+            if #available(iOS 16, macOS 13, *) {
+                fallback.automaticallyDetectsLanguage = false
+            }
+            do {
+                observations = try perform(fallback)
+                print("[Vision] recovered OCR with fast recognition")
+            } catch {
+                print("[Vision] fast OCR fallback failed: \\(error)")
+                return nil
+            }
+        } else {
+            return nil
+        }
+
+        return observations.compactMap { observation in"""
           if source.count(old) != 1:
-              raise SystemExit(f"TextRecognition.swift: expected exactly one Vision perform block, found {source.count(old)}")
+              raise SystemExit(f"TextRecognition.swift: expected exactly one Vision block, found {source.count(old)}")
           path.write_text(source.replace(old, new, 1))
-          print("Applied bounded-path Vision OCR fallback: accurate first, fast retry on error/empty results.")
+          print("Applied accurate-first Vision OCR with fast fallback on errors or empty results.")
           PY
 
       - name: Build PokiLauncher for iPhone and simulator
