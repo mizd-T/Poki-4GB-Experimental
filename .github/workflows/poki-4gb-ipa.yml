@@ -140,6 +140,40 @@ jobs:
           print("Set a 12-second deadline only for the accessibility restart recovery test.")
           PY
 
+      - name: Diagnose Vision text recognition failure
+        working-directory: poki
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ios/PokiCore/Sources/PokiCore/TextRecognition.swift")
+          source = path.read_text()
+          old_decode = """        guard let source = CGImageSourceCreateWithData(png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }"""
+          new_decode = """        guard let source = CGImageSourceCreateWithData(png as CFData, nil) else {
+              print("[Vision diagnostic] CGImageSourceCreateWithData failed; PNG bytes: \\(png.count)")
+              return nil
+          }
+          guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              print("[Vision diagnostic] CGImageSourceCreateImageAtIndex failed; PNG bytes: \\(png.count)")
+              return nil
+          }"""
+          if source.count(old_decode) != 1:
+              raise SystemExit("TextRecognition.swift: expected one image decode guard")
+          source = source.replace(old_decode, new_decode, 1)
+          old_vision = "        do { try VNImageRequestHandler(cgImage: input, options: [:]).perform([request]) } catch { return nil }"
+          new_vision = """        do {
+              try VNImageRequestHandler(cgImage: input, options: [:]).perform([request])
+          } catch {
+              print("[Vision diagnostic] VNImageRequestHandler.perform failed: \\(error)")
+              return nil
+          }"""
+          if source.count(old_vision) != 1:
+              raise SystemExit("TextRecognition.swift: expected one Vision perform catch")
+          path.write_text(source.replace(old_vision, new_vision, 1))
+          print("Enabled diagnostic logging for PNG decoding and Vision request failures.")
+          PY
+
       - name: Build PokiLauncher for iPhone and simulator
         working-directory: poki
         run: |
