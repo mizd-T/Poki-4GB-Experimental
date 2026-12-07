@@ -150,8 +150,9 @@ jobs:
           path = Path("native/ios/PokiCore/Sources/PokiCore/TextRecognition.swift")
           source = path.read_text()
           old = (
-              "        do { try VNImageRequestHandler(cgImage: input, options: [:]).perform([request]) } catch { return nil }\\n"
-              "        return (request.results ?? []).compactMap { observation in"
+              "        do { try VNImageRequestHandler(cgImage: input, options: [:]).perform([request]) } catch { return nil }"
+              + chr(10)
+              + "        return (request.results ?? []).compactMap { observation in"
           )
           new_lines = [
               "        func perform(_ candidate: VNRecognizeTextRequest) throws -> [VNRecognizedTextObservation] {",
@@ -163,7 +164,6 @@ jobs:
               "        do {",
               "            primary = try perform(request)",
               "        } catch {",
-              "            print(\"[Vision] accurate OCR failed; trying fast recognition\")",
               "            primary = nil",
               "        }",
               "",
@@ -180,9 +180,7 @@ jobs:
               "            }",
               "            do {",
               "                observations = try perform(fallback)",
-              "                print(\"[Vision] recovered OCR with fast recognition\")",
               "            } catch {",
-              "                print(\"[Vision] fast OCR fallback failed\")",
               "                return nil",
               "            }",
               "        } else {",
@@ -191,7 +189,7 @@ jobs:
               "",
               "        return observations.compactMap { observation in",
           ]
-          new = "\\n".join(new_lines)
+          new = chr(10).join(new_lines)
           if source.count(old) != 1:
               raise SystemExit(f"TextRecognition.swift: expected exactly one Vision block, found {source.count(old)}")
           path.write_text(source.replace(old, new, 1))
