@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        edition: [local, external]
+        edition: [local]
     steps:
       - name: Check out this workflow repository
         uses: actions/checkout@v4
