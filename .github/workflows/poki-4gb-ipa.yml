@@ -216,43 +216,40 @@ jobs:
                   raise SystemExit(f"{path}: expected one patch target, found {count}")
               file.write_text(source.replace(old, new, 1))
 
+          routines = "native/ios/PokiCore/Sources/PokiCore/Routines.swift"
+          tests = "native/ios/PokiCore/Tests/PokiCoreTests/AppNamesTests.swift"
+
+          replace_once(routines, '            let sent: String', '            var sent: String')
           replace_once(
-              "native/ios/PokiCore/Sources/PokiCore/Routines.swift",
-              '''            let sent: String
-              if sentSteps.isEmpty {
-                  sent = "no step was sent"
-              } else if sentSteps.last == sentSteps.count {
-                  sent = "steps 1 to \(sentSteps.count) were sent"
-              } else {
-                  sent = "steps \(sentSteps.map(String.init).joined(separator: ", ")) were sent"
-              }
-              let after = saved ? "; when the task is done, skills {action: "save", name: "\(skill.name)"} saves the path that worked over this one" : ""
-              let pathDelivery: Delivery = delivery == .notSent && (!sentSteps.isEmpty || launchedStartingApp) ? .sent : delivery
-              let next = pathDelivery == .sent ? "Skip sent inputs. Resume below" : "Go on by hand from the screen below"
-              return ActionFailure(message: "\(title) stopped at step \(index + 1) of \(skill.steps.count): \(why); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)''',
-              '''            let after = saved ? "; when the task is done, skills {action: "save", name: "\(skill.name)"} saves the path that worked over this one" : ""
-              let pathDelivery: Delivery = delivery == .notSent && (!sentSteps.isEmpty || launchedStartingApp) ? .sent : delivery
-              let conciseWhy = why.replacingOccurrences(
-                  of: "no app with that bundle id is installed on this device",
-                  with: "app is not installed"
-              )
-              let sent = sentSteps.isEmpty
-                  ? "no steps sent"
-                  : "sent steps: " + sentSteps.map(String.init).joined(separator: ", ")
-              let next = pathDelivery == .sent ? "Skip sent inputs" : "Continue from screen below"
-              return ActionFailure(message: "\(title) \(index + 1)/\(skill.steps.count): \(conciseWhy); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)'''
+              routines,
+              '            let after = saved ?',
+              '            sent = sent.replacingOccurrences(of: "steps 1 to ", with: "sent steps: ").replacingOccurrences(of: " were sent", with: "")\n'
+              '            let conciseWhy = why.replacingOccurrences(of: "no app with that bundle id is installed on this device", with: "app is not installed")\n'
+              '            let after = saved ?'
+          )
+          replace_once(
+              routines,
+              '            let next = pathDelivery == .sent ? "Skip sent inputs. Resume below" : "Go on by hand from the screen below"',
+              '            let next = pathDelivery == .sent ? "Skip sent inputs" : "Continue from screen below"'
+          )
+          replace_once(
+              routines,
+              r'            return ActionFailure(message: "\(title) stopped at step \(index + 1) of \(skill.steps.count): \(why); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)',
+              r'            return ActionFailure(message: "\(title) \(index + 1)/\(skill.steps.count): \(conciseWhy); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)'
           )
 
           replace_once(
-              "native/ios/PokiCore/Tests/PokiCoreTests/AppNamesTests.swift",
-              '''        XCTAssertTrue(error.contains("path stopped at step 2 of 3: launch com.example.missing: no app with that bundle id is installed on this device"), pathResult.text)
-                  XCTAssertTrue(error.contains("steps 1 to 1 were sent"), pathResult.text)''',
-              '''        XCTAssertTrue(error.contains("path 2/3: launch com.example.missing: app is not installed"), pathResult.text)
-                  XCTAssertTrue(error.contains("sent steps: 1"), pathResult.text)'''
+              tests,
+              '        XCTAssertTrue(error.contains("path stopped at step 2 of 3: launch com.example.missing: no app with that bundle id"), pathResult.text)',
+              '        XCTAssertTrue(error.contains("path 2/3: launch com.example.missing: app is not installed"), pathResult.text)'
           )
-
           replace_once(
-              "native/ios/PokiCore/Tests/PokiCoreTests/AppNamesTests.swift",
+              tests,
+              '        XCTAssertTrue(error.contains("steps 1 to 1 were sent"), pathResult.text)',
+              '        XCTAssertTrue(error.contains("sent steps: 1"), pathResult.text)'
+          )
+          replace_once(
+              tests,
               '''    func testAScreenThatDidNotChangeGetsTheWholePause() async {
                   let (core, _) = core()
                   _ = await core.call("look", [:])
