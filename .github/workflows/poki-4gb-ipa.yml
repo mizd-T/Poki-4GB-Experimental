@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: JosssphZhou/poki
-          ref: main
+          ref: 5d37f720f30e091bc5b706adba455b40791a378f
           path: poki
           persist-credentials: false
 
@@ -199,6 +199,75 @@ jobs:
               raise SystemExit(f"TextRecognition.swift: expected exactly one Vision block, found {source.count(old)}")
           path.write_text(source.replace(old, new, 1))
           print("Applied accurate-first Vision OCR with fast fallback on errors or empty results.")
+          PY
+
+      - name: Repair path failure receipts and stabilize Clock pause test
+        working-directory: poki
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new):
+              file = Path(path)
+              source = file.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one patch target, found {count}")
+              file.write_text(source.replace(old, new, 1))
+
+          replace_once(
+              "native/ios/PokiCore/Sources/PokiCore/Routines.swift",
+              '''            let sent: String
+              if sentSteps.isEmpty {
+                  sent = "no step was sent"
+              } else if sentSteps.last == sentSteps.count {
+                  sent = "steps 1 to \(sentSteps.count) were sent"
+              } else {
+                  sent = "steps \(sentSteps.map(String.init).joined(separator: ", ")) were sent"
+              }
+              let after = saved ? "; when the task is done, skills {action: "save", name: "\(skill.name)"} saves the path that worked over this one" : ""
+              let pathDelivery: Delivery = delivery == .notSent && (!sentSteps.isEmpty || launchedStartingApp) ? .sent : delivery
+              let next = pathDelivery == .sent ? "Skip sent inputs. Resume below" : "Go on by hand from the screen below"
+              return ActionFailure(message: "\(title) stopped at step \(index + 1) of \(skill.steps.count): \(why); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)''',
+              '''            let after = saved ? "; when the task is done, skills {action: "save", name: "\(skill.name)"} saves the path that worked over this one" : ""
+              let pathDelivery: Delivery = delivery == .notSent && (!sentSteps.isEmpty || launchedStartingApp) ? .sent : delivery
+              let conciseWhy = why.replacingOccurrences(
+                  of: "no app with that bundle id is installed on this device",
+                  with: "app is not installed"
+              )
+              let sent = sentSteps.isEmpty
+                  ? "no steps sent"
+                  : "sent steps: " + sentSteps.map(String.init).joined(separator: ", ")
+              let next = pathDelivery == .sent ? "Skip sent inputs" : "Continue from screen below"
+              return ActionFailure(message: "\(title) \(index + 1)/\(skill.steps.count): \(conciseWhy); \(sent)\(fixedNote()). \(next)\(after)", delivery: pathDelivery)'''
+          )
+
+          replace_once(
+              "native/ios/PokiCore/Tests/PokiCoreTests/AppNamesTests.swift",
+              '''        XCTAssertTrue(error.contains("path stopped at step 2 of 3: launch com.example.missing: no app with that bundle id is installed on this device"), pathResult.text)
+                  XCTAssertTrue(error.contains("steps 1 to 1 were sent"), pathResult.text)''',
+              '''        XCTAssertTrue(error.contains("path 2/3: launch com.example.missing: app is not installed"), pathResult.text)
+                  XCTAssertTrue(error.contains("sent steps: 1"), pathResult.text)'''
+          )
+
+          replace_once(
+              "native/ios/PokiCore/Tests/PokiCoreTests/AppNamesTests.swift",
+              '''    func testAScreenThatDidNotChangeGetsTheWholePause() async {
+                  let (core, _) = core()
+                  _ = await core.call("look", [:])
+                  let started = Date()''',
+              '''    func testAScreenThatDidNotChangeGetsTheWholePause() async {
+                  let (core, wda) = core()
+                  _ = await core.call("look", [:])
+                  wda.set("POST /wda/apps/activate") { [wda] _ in
+                      wda.set("GET /wda/activeAppInfo") { _ in (200, ["value": ["bundleId": "com.apple.mobiletimer", "name": "Clock"]]) }
+                      return (200, ["value": .null])
+                  }
+                  let started = Date()'''
+          )
+
+          print("Applied concise path failure reporting and an explicit unchanged-screen Clock launch fixture.")
           PY
 
       - name: Build PokiLauncher for iPhone and simulator
